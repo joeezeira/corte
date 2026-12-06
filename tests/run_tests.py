@@ -16,7 +16,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from corte import config, detect, pipeline, transcribe, upload  # noqa: E402
 from corte.cut import clip_name, cut, probe_report, vertical_filter  # noqa: E402
-from corte.download import UrlRejected, validate_url  # noqa: E402
+from corte import download as dlmod  # noqa: E402
+from corte.download import UrlRejected, validate_channel, validate_url  # noqa: E402
 from corte.util import fmt_tc, parse_tc, run, slugify  # noqa: E402
 
 PASS, FAIL = [], []
@@ -77,6 +78,31 @@ def test_unit() -> None:
         except UrlRejected:
             check(f"allowlist bloqueia {bad!r}", True)
     check("allowlist aceita twitch", validate_url("https://www.twitch.tv/videos/1").endswith("/1"))
+
+    for bad in ["../../etc", "ab", "canal com espaco", "evil.com/x", "x" * 30, ""]:
+        try:
+            validate_channel(bad)
+            check(f"canal invalido bloqueado {bad!r}", False)
+        except UrlRejected:
+            check(f"canal invalido bloqueado {bad!r}", True)
+    check("canal normalizado", validate_channel("@Alanzoka") == "alanzoka")
+
+    fake = {
+        "coringa": {"channel": "coringa", "ok": True, "view_count": 50, "timestamp": 2,
+                    "duration": 60, "upload_date": "20261205", "title": "a", "url": "u1"},
+        "alanzoka": {"channel": "alanzoka", "ok": True, "view_count": 900, "timestamp": 1,
+                     "duration": 60, "upload_date": "20261205", "title": "b", "url": "u2"},
+        "cellbit": {"channel": "cellbit", "ok": False, "error": "sem VOD"},
+    }
+    orig_latest = dlmod.latest_vod
+    dlmod.latest_vod = lambda name, cfg, platform="twitch": fake[name]
+    try:
+        rows = dlmod.rank_channels(["coringa", "alanzoka", "cellbit"], config.load())
+    finally:
+        dlmod.latest_vod = orig_latest
+    check("ranking ordena por views", rows[0]["channel"] == "alanzoka", str(rows[0]["channel"]))
+    check("ranking numera so os validos", rows[0]["rank"] == 1 and rows[1]["rank"] == 2)
+    check("canal sem VOD vai para o fim", rows[-1]["channel"] == "cellbit")
 
     m = detect.build_keyword_matcher(["clipa", "nao acredito", "kkkk"])
     check("keyword com acento", m("Não acredito nisso") == 1)

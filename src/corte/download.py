@@ -45,6 +45,67 @@ def _auth_args(dl_cfg: dict) -> list[str]:
     return args
 
 
+CHANNEL_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_]{2,24}$")
+
+
+def validate_channel(name: str) -> str:
+    """Aceita so login valido de canal: impede injecao de path/host na URL."""
+    name = (name or "").strip().lstrip("@").lower()
+    if not CHANNEL_RE.match(name):
+        raise UrlRejected(f"nome de canal invalido: {name!r}")
+    return name
+
+
+def latest_vod(channel: str, cfg: dict, *, platform: str = "twitch") -> dict:
+    """VOD mais recente de um canal, com metricas publicas (sem API paga).
+
+    Usa somente yt-dlp. Nao mede horas assistidas: `view_count` e a
+    contagem de visualizacoes do VOD, metrica diferente e mais fraca.
+    """
+    login = validate_channel(channel)
+    base = {"twitch": "https://www.twitch.tv/{}/videos",
+            "youtube": "https://www.youtube.com/@{}/streams"}[platform]
+    url = base.format(login)
+    proc = run(
+        [ytdlp(), "--no-warnings", "--skip-download", "--playlist-items", "1", "-J",
+         *_auth_args(cfg.get("download", {})), url],
+        capture=True, check=False,
+    )
+    if proc.returncode != 0 or not (proc.stdout or "").strip():
+        return {"channel": login, "ok": False,
+                "error": ((proc.stderr or "sem saida").strip().splitlines() or ["?"])[-1][:200]}
+    data = json.loads(proc.stdout)
+    entry = (data.get("entries") or [data])[0] if data.get("_type") == "playlist" else data
+    if not entry:
+        return {"channel": login, "ok": False, "error": "sem VOD publicado"}
+    return {
+        "channel": login,
+        "ok": True,
+        "vod_id": str(entry.get("id") or ""),
+        "title": entry.get("title") or "",
+        "view_count": int(entry.get("view_count") or 0),
+        "duration": float(entry.get("duration") or 0.0),
+        "upload_date": entry.get("upload_date") or "",
+        "timestamp": entry.get("timestamp") or 0,
+        "url": entry.get("webpage_url") or url,
+    }
+
+
+def rank_channels(channels: list[str], cfg: dict, *, platform: str = "twitch") -> list[dict]:
+    """Ordena canais pela metrica disponivel (view_count do VOD mais recente)."""
+    out: list[dict] = []
+    for name in channels:
+        try:
+            out.append(latest_vod(name, cfg, platform=platform))
+        except UrlRejected as exc:
+            out.append({"channel": name, "ok": False, "error": str(exc)})
+    ok = sorted([r for r in out if r.get("ok")],
+                key=lambda r: (-r["view_count"], -(r.get("timestamp") or 0)))
+    for i, r in enumerate(ok, 1):
+        r["rank"] = i
+    return ok + [r for r in out if not r.get("ok")]
+
+
 def probe(url: str, cfg: dict) -> dict:
     """Metadados sem baixar midia: id, titulo, duracao, canal."""
     url = validate_url(url)

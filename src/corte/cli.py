@@ -125,6 +125,31 @@ def cmd_upload(args) -> int:
     return 0
 
 
+def cmd_rank(args) -> int:
+    """Ordena canais pela metrica publica disponivel.
+
+    AVISO: `view_count` do VOD mais recente NAO e horas assistidas. E a
+    metrica gratuita que da para medir sem API paga.
+    """
+    from .download import rank_channels
+    cfg = config.load(args.config)
+    rows = rank_channels(args.channels, cfg, platform=args.platform)
+    print("\n== ranking por views do VOD mais recente (NAO e horas assistidas) ==")
+    for r in rows:
+        if r.get("ok"):
+            print(f"  #{r['rank']} {r['channel']:<16} views={r['view_count']:>9,} "
+                  f"dur={r['duration'] / 60:6.1f}min  {r['upload_date']}  {r['title'][:46]}")
+        else:
+            print(f"  -- {r['channel']:<16} INDISPONIVEL: {r.get('error', '')[:80]}")
+    winner = next((r for r in rows if r.get("ok")), None)
+    print("\nVENCEDOR_JSON " + json.dumps(winner or {}, ensure_ascii=False))
+    if args.output:
+        Path(args.output).write_text(
+            json.dumps({"ranking": rows, "winner": winner}, ensure_ascii=False, indent=2),
+            encoding="utf-8")
+    return 0 if winner else 1
+
+
 def cmd_run(args) -> int:
     from .pipeline import run
     cfg = _apply_flags(config.load(args.config), args)
@@ -180,6 +205,13 @@ def build_parser() -> argparse.ArgumentParser:
     up.add_argument("--dry-run", action="store_true")
     up.add_argument("--config", default=None)
     up.set_defaults(func=cmd_upload)
+
+    rk = sub.add_parser("rank", help="ordena canais pela metrica publica disponivel")
+    rk.add_argument("channels", nargs="+", help="logins dos canais")
+    rk.add_argument("--platform", default="twitch", choices=["twitch", "youtube"])
+    rk.add_argument("-o", "--output", default=None, help="salva ranking em JSON")
+    rk.add_argument("--config", default=None)
+    rk.set_defaults(func=cmd_rank)
 
     rn = sub.add_parser("run", help="pipeline completo A->B->C")
     rn.add_argument("url")
