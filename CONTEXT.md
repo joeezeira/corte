@@ -2,6 +2,9 @@
 
 Atualizado em 2026-12-06. Sem segredos neste arquivo.
 
+Repositorio: https://github.com/joeezeira/corte (PUBLICO desde 2026-12-06).
+Codigo no branch `main`. Minutos de GitHub Actions ilimitados por ser publico.
+
 ## Estado
 
 **BLOCO 2/8 concluído (mecânicas).** Pipeline A→B→C funcional e testado ponta a
@@ -20,8 +23,10 @@ ponta com vídeo sintético. Nunca foi executado contra um VOD real da Twitch.
 
 - **DEC-01** Pipeline roda local no Termux. A cota de GitHub Actions acabou no repo
   privado; o pipeline não pode depender de CI.
-- **DEC-02** Não tornar o repositório público por conta própria: é ação externa
-  irreversível (expõe o código). Workflow entregue pronto; a escolha é do usuário.
+- **DEC-02** (revisada em 2026-12-06) O usuário autorizou e tornou o repositório
+  público — a sessão não tem permissão para alterar visibilidade (o proxy recusa
+  escrita de configurações de repo com HTTP 403). Com repo público os minutos de
+  Actions são ilimitados, o que resolve a cota esgotada.
 - **DEC-03** ASR pago descartado. Backends gratuitos: whisper.cpp (offline),
   faster-whisper, Groq free tier. Padrão `none` — o pipeline funciona só com áudio.
 - **DEC-04** Upload com `requests` puro em vez de `google-api-python-client`:
@@ -32,6 +37,16 @@ ponta com vídeo sintético. Nunca foi executado contra um VOD real da Twitch.
 - **DEC-06** `min_score` (padrão 1.2) descarta trechos sem energia; sem ele o
   detector devolvia clipes de ruído com score 0.001.
 - **DEC-07** Privacidade de upload nasce `private`. Publicar exige escolha explícita.
+  Isso ficou mais importante com o repo público: ninguém que leia o código consegue
+  descobrir credenciais (só vivem em `.env`/secrets), e nenhum corte vai ao ar sozinho.
+- **DEC-08** Autor dos commits usa o e-mail `noreply` do GitHub. O commit original
+  gravava o Gmail pessoal, que em repositório público vira alvo de scraping.
+- **DEC-09** `workflow_dispatch` só expõe o botão "Run workflow" se o arquivo estiver
+  no branch padrão. Por isso o pipeline foi para o `main` por fast-forward (sem
+  reescrever histórico) em vez de ficar apenas no branch de desenvolvimento.
+- **DEC-10** Adicionado `ci.yml` separado do `cortes.yml`: valida instalação, testes
+  e um corte 9:16 real a cada push, sem depender de VOD externo. Só é viável porque
+  o repo é público (minutos ilimitados).
 
 ## Bugs corrigidos nesta sessão
 
