@@ -87,22 +87,44 @@ def test_unit() -> None:
             check(f"canal invalido bloqueado {bad!r}", True)
     check("canal normalizado", validate_channel("@Alanzoka") == "alanzoka")
 
+    import time as _t
+    agora = _t.time()
     fake = {
-        "coringa": {"channel": "coringa", "ok": True, "view_count": 50, "timestamp": 2,
-                    "duration": 60, "upload_date": "20261205", "title": "a", "url": "u1"},
-        "alanzoka": {"channel": "alanzoka", "ok": True, "view_count": 900, "timestamp": 1,
-                     "duration": 60, "upload_date": "20261205", "title": "b", "url": "u2"},
-        "cellbit": {"channel": "cellbit", "ok": False, "error": "sem VOD"},
+        # highlight viral antigo e curto: NAO pode vencer (caso real observado)
+        "coringa": {"channel": "coringa", "ok": True, "view_count": 459245,
+                    "timestamp": int(agora - 350 * 24 * 3600), "duration": 59,
+                    "age_hours": 8400.0, "upload_date": "20251220",
+                    "title": "Trailer 2026", "url": "u1"},
+        # live recente e longa: deve vencer mesmo com menos views
+        "alanzoka": {"channel": "alanzoka", "ok": True, "view_count": 264029,
+                     "timestamp": int(agora - 6 * 3600), "duration": 365 * 60,
+                     "age_hours": 6.0, "upload_date": "20261206",
+                     "title": "arkheron", "url": "u2"},
+        # recente porem curto demais para cortar
+        "paulinho": {"channel": "paulinho", "ok": True, "view_count": 999999,
+                     "timestamp": int(agora - 2 * 3600), "duration": 300,
+                     "age_hours": 2.0, "upload_date": "20261206",
+                     "title": "clipe", "url": "u3"},
+        "cellbit": {"channel": "cellbit", "ok": False, "error": "exige subscriber"},
     }
     orig_latest = dlmod.latest_vod
     dlmod.latest_vod = lambda name, cfg, platform="twitch": fake[name]
     try:
-        rows = dlmod.rank_channels(["coringa", "alanzoka", "cellbit"], config.load())
+        rows = dlmod.rank_channels(["coringa", "alanzoka", "paulinho", "cellbit"],
+                                   config.load())
     finally:
         dlmod.latest_vod = orig_latest
-    check("ranking ordena por views", rows[0]["channel"] == "alanzoka", str(rows[0]["channel"]))
-    check("ranking numera so os validos", rows[0]["rank"] == 1 and rows[1]["rank"] == 2)
-    check("canal sem VOD vai para o fim", rows[-1]["channel"] == "cellbit")
+    by = {r["channel"]: r for r in rows}
+    check("vence a live recente, nao o highlight viral",
+          rows[0]["channel"] == "alanzoka", str(rows[0]["channel"]))
+    check("highlight antigo descartado pela janela de 24h",
+          by["coringa"].get("eligible") is False and "h (janela" in by["coringa"]["reason"])
+    check("VOD curto descartado mesmo com mais views",
+          by["paulinho"].get("eligible") is False and "min" in by["paulinho"]["reason"])
+    check("canal indisponivel nao vira vencedor",
+          by["cellbit"].get("eligible") is not True)
+    check("so elegiveis recebem rank",
+          rows[0].get("rank") == 1 and all("rank" not in r for r in rows[1:]))
 
     m = detect.build_keyword_matcher(["clipa", "nao acredito", "kkkk"])
     check("keyword com acento", m("Não acredito nisso") == 1)

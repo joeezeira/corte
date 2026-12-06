@@ -133,15 +133,23 @@ def cmd_rank(args) -> int:
     """
     from .download import rank_channels
     cfg = config.load(args.config)
-    rows = rank_channels(args.channels, cfg, platform=args.platform)
-    print("\n== ranking por views do VOD mais recente (NAO e horas assistidas) ==")
+    rows = rank_channels(args.channels, cfg, platform=args.platform,
+                         max_age_hours=args.max_age_hours,
+                         min_duration=args.min_duration * 60)
+    print(f"\n== transmissoes arquivadas nas ultimas {args.max_age_hours:.0f}h ==")
+    print("   (ordenado por views do VOD; NAO e horas assistidas)")
     for r in rows:
-        if r.get("ok"):
+        if r.get("eligible"):
             print(f"  #{r['rank']} {r['channel']:<16} views={r['view_count']:>9,} "
-                  f"dur={r['duration'] / 60:6.1f}min  {r['upload_date']}  {r['title'][:46]}")
+                  f"dur={r['duration'] / 60:6.1f}min  ha {r['age_hours']:5.1f}h  "
+                  f"{r['title'][:42]}")
+        elif r.get("ok"):
+            print(f"  -- {r['channel']:<16} FORA: {r.get('reason', '')[:70]}")
         else:
-            print(f"  -- {r['channel']:<16} INDISPONIVEL: {r.get('error', '')[:80]}")
-    winner = next((r for r in rows if r.get("ok")), None)
+            print(f"  -- {r['channel']:<16} INDISPONIVEL: {r.get('error', '')[:70]}")
+    winner = next((r for r in rows if r.get("eligible")), None)
+    if not winner:
+        print("\nNenhum canal elegivel. Aumente --max-age-hours ou reduza --min-duration.")
     print("\nVENCEDOR_JSON " + json.dumps(winner or {}, ensure_ascii=False))
     if args.output:
         Path(args.output).write_text(
@@ -210,6 +218,10 @@ def build_parser() -> argparse.ArgumentParser:
     rk.add_argument("channels", nargs="+", help="logins dos canais")
     rk.add_argument("--platform", default="twitch", choices=["twitch", "youtube"])
     rk.add_argument("-o", "--output", default=None, help="salva ranking em JSON")
+    rk.add_argument("--max-age-hours", type=float, default=24.0,
+                    help="idade maxima do VOD (padrao 24h)")
+    rk.add_argument("--min-duration", type=float, default=30.0,
+                    help="duracao minima do VOD em minutos (padrao 30)")
     rk.add_argument("--config", default=None)
     rk.set_defaults(func=cmd_rank)
 

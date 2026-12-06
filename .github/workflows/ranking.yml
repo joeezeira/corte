@@ -12,6 +12,12 @@ on:
       platform:
         description: "twitch ou youtube"
         default: "twitch"
+      max_age_hours:
+        description: "Idade maxima do VOD em horas"
+        default: "24"
+      min_duration:
+        description: "Duracao minima do VOD em minutos"
+        default: "30"
 
 permissions:
   contents: read
@@ -32,7 +38,10 @@ jobs:
           PYTHONPATH: src
         run: |
           python -m corte rank ${{ inputs.channels }} \
-            --platform "${{ inputs.platform }}" -o ranking.json
+            --platform "${{ inputs.platform }}" \
+            --max-age-hours "${{ inputs.max_age_hours }}" \
+            --min-duration "${{ inputs.min_duration }}" \
+            -o ranking.json
       - uses: actions/upload-artifact@v4
         with:
           name: ranking

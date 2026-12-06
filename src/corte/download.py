@@ -57,14 +57,21 @@ def validate_channel(name: str) -> str:
 
 
 def latest_vod(channel: str, cfg: dict, *, platform: str = "twitch") -> dict:
-    """VOD mais recente de um canal, com metricas publicas (sem API paga).
+    """VOD de live mais recente de um canal (sem API paga).
 
-    Usa somente yt-dlp. Nao mede horas assistidas: `view_count` e a
-    contagem de visualizacoes do VOD, metrica diferente e mais fraca.
+    Usa `filter=archives` para pegar SOMENTE transmissoes arquivadas: a aba
+    padrao /videos mistura highlights e uploads, e um highlight viral antigo
+    venceria qualquer live recente numa ordenacao por views.
+
+    `view_count` NAO e horas assistidas - e a metrica gratuita mensuravel.
     """
+    import time as _time
+
     login = validate_channel(channel)
-    base = {"twitch": "https://www.twitch.tv/{}/videos",
-            "youtube": "https://www.youtube.com/@{}/streams"}[platform]
+    base = {
+        "twitch": "https://www.twitch.tv/{}/videos?filter=archives&sort=time",
+        "youtube": "https://www.youtube.com/@{}/streams",
+    }[platform]
     url = base.format(login)
     proc = run(
         [ytdlp(), "--no-warnings", "--skip-download", "--playlist-items", "1", "-J",
@@ -75,35 +82,76 @@ def latest_vod(channel: str, cfg: dict, *, platform: str = "twitch") -> dict:
         return {"channel": login, "ok": False,
                 "error": ((proc.stderr or "sem saida").strip().splitlines() or ["?"])[-1][:200]}
     data = json.loads(proc.stdout)
-    entry = (data.get("entries") or [data])[0] if data.get("_type") == "playlist" else data
-    if not entry:
-        return {"channel": login, "ok": False, "error": "sem VOD publicado"}
+    if data.get("_type") == "playlist":
+        entries = [e for e in (data.get("entries") or []) if e]
+        if not entries:
+            # sem esta guarda o proprio objeto da playlist viraria "o VOD"
+            return {"channel": login, "ok": False,
+                    "error": "nenhuma transmissao arquivada publica"}
+        entry = entries[0]
+    else:
+        entry = data
+
+    duration = float(entry.get("duration") or 0.0)
+    ts = int(entry.get("timestamp") or 0)
+    age_h = (_time.time() - ts) / 3600.0 if ts else float("inf")
     return {
         "channel": login,
         "ok": True,
         "vod_id": str(entry.get("id") or ""),
         "title": entry.get("title") or "",
         "view_count": int(entry.get("view_count") or 0),
-        "duration": float(entry.get("duration") or 0.0),
+        "duration": duration,
+        "age_hours": round(age_h, 1) if age_h != float("inf") else None,
         "upload_date": entry.get("upload_date") or "",
-        "timestamp": entry.get("timestamp") or 0,
+        "timestamp": ts,
         "url": entry.get("webpage_url") or url,
     }
 
 
-def rank_channels(channels: list[str], cfg: dict, *, platform: str = "twitch") -> list[dict]:
-    """Ordena canais pela metrica disponivel (view_count do VOD mais recente)."""
+def rank_channels(
+    channels: list[str],
+    cfg: dict,
+    *,
+    platform: str = "twitch",
+    max_age_hours: float = 24.0,
+    min_duration: float = 1800.0,
+) -> list[dict]:
+    """Ordena canais por audiencia entre VODs recentes e utilizaveis.
+
+    Descarta VOD fora da janela de `max_age_hours` e mais curto que
+    `min_duration` (padrao 30 min): um clipe curto nao serve para cortar,
+    e um highlight antigo nao representa audiencia das ultimas 24h.
+    """
     out: list[dict] = []
     for name in channels:
         try:
             out.append(latest_vod(name, cfg, platform=platform))
         except UrlRejected as exc:
             out.append({"channel": name, "ok": False, "error": str(exc)})
-    ok = sorted([r for r in out if r.get("ok")],
-                key=lambda r: (-r["view_count"], -(r.get("timestamp") or 0)))
-    for i, r in enumerate(ok, 1):
+
+    for r in out:
+        if not r.get("ok"):
+            continue
+        age = r.get("age_hours")
+        if age is None or age > max_age_hours:
+            r["eligible"] = False
+            r["reason"] = f"VOD tem {age if age is not None else '?'}h (janela {max_age_hours}h)"
+        elif r.get("duration", 0) < min_duration:
+            r["eligible"] = False
+            r["reason"] = (f"VOD de {r['duration'] / 60:.1f} min "
+                           f"(minimo {min_duration / 60:.0f} min)")
+        else:
+            r["eligible"] = True
+            r["reason"] = ""
+
+    elig = sorted([r for r in out if r.get("eligible")],
+                  key=lambda r: (-r["view_count"], -(r.get("timestamp") or 0)))
+    for i, r in enumerate(elig, 1):
         r["rank"] = i
-    return ok + [r for r in out if not r.get("ok")]
+    rest = [r for r in out if not r.get("eligible")]
+    rest.sort(key=lambda r: -(r.get("timestamp") or 0))
+    return elig + rest
 
 
 def probe(url: str, cfg: dict) -> dict:
