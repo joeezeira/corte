@@ -53,9 +53,15 @@ jobs:
           cache: pip
 
       - name: Instalar ffmpeg
+        # condicional: em runner self-hosted o ffmpeg ja pode existir e
+        # sudo apt-get costuma nao estar disponivel
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+          if command -v ffmpeg >/dev/null 2>&1; then
+            echo "ffmpeg ja instalado: $(ffmpeg -version | head -1)"
+          else
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+          fi
 
       - name: Instalar dependencias
         run: pip install -r requirements.txt

@@ -1,0 +1,61 @@
+name: ci
+
+# Repositorio publico: minutos do Actions ilimitados.
+# Valida que o pipeline instala e funciona no Linux, sem precisar de VOD real.
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Instalar ffmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+
+      - name: doctor
+        env:
+          PYTHONPATH: src
+        run: python -m corte doctor
+
+      - name: Suite de testes (35 verificacoes, sem rede)
+        run: python tests/run_tests.py
+
+      - name: Amostra real de corte 9:16 com legenda
+        env:
+          PYTHONPATH: src
+        run: |
+          mkdir -p amostra
+          ffmpeg -y -hide_banner -loglevel error \
+            -f lavfi -i "testsrc2=size=1280x720:rate=30:duration=20" \
+            -f lavfi -i "aevalsrc='0.05*sin(800*2*PI*t)*(1+20*between(t,8,12))':d=20:s=44100" \
+            -c:v libx264 -preset ultrafast -crf 30 -c:a aac -shortest amostra/fonte.mp4
+          python -m corte detect amostra/fonte.mp4 --clips 2 \
+            > amostra/candidatos.json || true
+          python -m corte cut amostra/fonte.mp4 --start 6 --end 14 \
+            -o amostra/corte-9x16.mp4 --vertical
+          ls -lh amostra/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: amostra-corte
+          path: amostra/
+          retention-days: 7
