@@ -1,0 +1,117 @@
+"""Bloco A: obtencao do VOD com yt-dlp (Twitch/YouTube/Kick)."""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from urllib.parse import urlparse
+
+from .util import ensure_dir, fmt_tc, log, parse_tc, require_tool, run
+
+# Allowlist: impede que a URL do usuario aponte para host arbitrario (SSRF / abuso).
+ALLOWED_HOSTS = {
+    "twitch.tv", "www.twitch.tv", "m.twitch.tv", "clips.twitch.tv",
+    "youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be",
+    "kick.com", "www.kick.com",
+}
+
+
+class UrlRejected(ValueError):
+    pass
+
+
+def ytdlp() -> str:
+    return require_tool("yt-dlp", "Termux: pip install -U yt-dlp")
+
+
+def validate_url(url: str) -> str:
+    url = (url or "").strip()
+    if not re.match(r"^https?://", url, re.I):
+        raise UrlRejected("URL deve comecar com http:// ou https://")
+    host = (urlparse(url).hostname or "").lower()
+    if host not in ALLOWED_HOSTS:
+        raise UrlRejected(
+            f"host nao permitido: {host!r}. Permitidos: {', '.join(sorted(ALLOWED_HOSTS))}"
+        )
+    return url
+
+
+def _auth_args(dl_cfg: dict) -> list[str]:
+    args: list[str] = []
+    if dl_cfg.get("cookies_from_browser"):
+        args += ["--cookies-from-browser", str(dl_cfg["cookies_from_browser"])]
+    if dl_cfg.get("cookies_file"):
+        args += ["--cookies", str(dl_cfg["cookies_file"])]
+    return args
+
+
+def probe(url: str, cfg: dict) -> dict:
+    """Metadados sem baixar midia: id, titulo, duracao, canal."""
+    url = validate_url(url)
+    proc = run(
+        [ytdlp(), "--no-playlist", "--no-warnings", "--skip-download", "-J",
+         *_auth_args(cfg.get("download", {})), url],
+        capture=True,
+    )
+    info = json.loads(proc.stdout or "{}")
+    if info.get("_type") == "playlist" and info.get("entries"):
+        info = info["entries"][0]
+    return {
+        "id": str(info.get("id") or "vod"),
+        "title": info.get("title") or "sem-titulo",
+        "duration": float(info.get("duration") or 0.0),
+        "uploader": info.get("uploader") or info.get("channel") or "",
+        "webpage_url": info.get("webpage_url") or url,
+        "extractor": info.get("extractor_key") or "",
+    }
+
+
+def download(
+    url: str,
+    dest_dir: Path,
+    cfg: dict,
+    *,
+    start: str | float | None = None,
+    end: str | float | None = None,
+) -> Path:
+    """Baixa o VOD (ou so a janela [start,end]) para dest_dir/source.*
+
+    A janela economiza dados e disco - essencial em celular. Exige ffmpeg.
+    """
+    url = validate_url(url)
+    dl = cfg.get("download", {})
+    ensure_dir(dest_dir)
+
+    existing = sorted(dest_dir.glob("source.*"))
+    existing = [p for p in existing if p.suffix not in {".part", ".ytdl", ".tmp"}]
+    if existing:
+        log(f"fonte ja baixada: {existing[0].name} (reaproveitando)")
+        return existing[0]
+
+    height = int(dl.get("max_height", 720))
+    cmd = [
+        ytdlp(),
+        "--no-playlist", "--no-warnings", "--no-progress", "--newline",
+        "--retries", str(dl.get("retries", 10)),
+        "--fragment-retries", str(dl.get("retries", 10)),
+        "--concurrent-fragments", str(dl.get("concurrent_fragments", 4)),
+        "-f", f"bv*[height<={height}]+ba/b[height<={height}]/bv*+ba/b",
+        "--merge-output-format", "mp4",
+        "-o", str(dest_dir / "source.%(ext)s"),
+        *_auth_args(dl),
+    ]
+    if start is not None or end is not None:
+        a = fmt_tc(parse_tc(start if start is not None else 0))
+        b = fmt_tc(parse_tc(end)) if end is not None else "inf"
+        cmd += ["--download-sections", f"*{a}-{b}", "--force-keyframes-at-cuts"]
+        log(f"janela de download: {a} -> {b}")
+    cmd.append(url)
+
+    run(cmd, capture=True)
+    produced = [p for p in sorted(dest_dir.glob("source.*"))
+                if p.suffix not in {".part", ".ytdl", ".tmp"}]
+    if not produced:
+        raise RuntimeError("yt-dlp terminou sem produzir arquivo source.*")
+    log(f"download concluido: {produced[0].name} "
+        f"({produced[0].stat().st_size / 1e6:.1f} MB)")
+    return produced[0]

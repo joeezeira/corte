@@ -1,0 +1,24 @@
+# segredos
+.env
+*.secret.json
+client_secret*.json
+token*.json
+
+# artefatos de midia e trabalho
+work/
+out/
+*.mp4
+*.mkv
+*.webm
+*.wav
+*.mp3
+*.m4a
+*.srt
+*.json.tmp
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/

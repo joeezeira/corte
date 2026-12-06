@@ -1,0 +1,92 @@
+name: cortes
+
+# Execucao manual. Em repositorio PUBLICO os minutos do GitHub Actions sao
+# ilimitados; em repositorio privado consomem a cota free (2.000 min/mes).
+# Se a cota acabou, use um dos caminhos:
+#   a) rodar local no Termux          -> nao usa Actions
+#   b) tornar o repositorio publico   -> minutos ilimitados
+#   c) runner self-hosted (sua maquina) -> nao consome cota mesmo privado
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "URL do VOD (Twitch/YouTube/Kick)"
+        required: true
+      clips:
+        description: "Quantos cortes"
+        default: "3"
+      start:
+        description: "Inicio da janela (HH:MM:SS, opcional)"
+        default: ""
+      end:
+        description: "Fim da janela (HH:MM:SS, opcional)"
+        default: ""
+      vertical:
+        description: "Formato 9:16 para Shorts"
+        type: boolean
+        default: true
+      upload:
+        description: "Publicar no YouTube (precisa dos secrets)"
+        type: boolean
+        default: false
+      runner:
+        description: "ubuntu-latest ou self-hosted"
+        default: "ubuntu-latest"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cortes-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  cortar:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Instalar ffmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+
+      - name: Verificar ambiente
+        env:
+          PYTHONPATH: src
+        run: python -m corte doctor
+
+      - name: Testes
+        run: python tests/run_tests.py
+
+      - name: Gerar cortes
+        env:
+          PYTHONPATH: src
+          CORTE__CUT__VERTICAL: ${{ inputs.vertical }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: |
+          args=( run "${{ inputs.url }}" --clips "${{ inputs.clips }}" )
+          [ -n "${{ inputs.start }}" ] && args+=( --start "${{ inputs.start }}" )
+          [ -n "${{ inputs.end }}" ]   && args+=( --end   "${{ inputs.end }}"   )
+          [ "${{ inputs.upload }}" = "true" ] && args+=( --upload )
+          python -m corte "${args[@]}"
+
+      - name: Publicar cortes como artefato
+        uses: actions/upload-artifact@v4
+        with:
+          name: cortes
+          path: out/**/*.mp4
+          retention-days: 7
+          if-no-files-found: warn

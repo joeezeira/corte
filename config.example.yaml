@@ -1,0 +1,39 @@
+# Copie para config.yaml e ajuste. Segredos NUNCA entram aqui -> use .env
+paths:
+  work: work
+  out: out
+
+download:
+  max_height: 720
+  concurrent_fragments: 4
+  # cookies_from_browser: chrome   # VOD de subscriber / idade restrita
+
+asr:
+  backend: none          # none | whispercpp | faster-whisper | groq
+  language: pt
+  model: base
+
+detect:
+  clip_pre: 16.0
+  clip_post: 24.0
+  min_gap: 45.0
+  weight_keyword: 2.0
+  keywords:
+    - clipa
+    - nao acredito
+    - olha isso
+    - insano
+
+cut:
+  vertical: true
+  vertical_mode: blur    # blur | crop
+  burn_subs: false
+  crf: 20
+  preset: veryfast
+
+upload:
+  enabled: false
+  privacy: private       # troque para unlisted/public conscientemente
+  category_id: "20"
+  title_template: "{title} #shorts"
+  tags: [cortes, shorts, live]
